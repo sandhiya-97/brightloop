@@ -34,7 +34,7 @@ async function buildInvoice(client, subscription) {
   }
   const dueDate = new Date(`${subscription.next_billing_date}T00:00:00Z`);
   dueDate.setUTCDate(dueDate.getUTCDate()+Number(subscription.payment_terms_days));
-  const periodEnd = endOfPeriod(subscription.next_billing_date, addPeriod(subscription.next_billing_date, subscription.billing_period));
+  const periodEnd = endOfPeriod(subscription.next_billing_date, addPeriod(subscription.next_billing_date,subscription.billing_period,1,subscription.start_date));
   const invoice = await client.query(`INSERT INTO invoices(invoice_number,subscription_id,customer_id,discount_id,customer_name,customer_email,period_start,period_end,issue_date,due_date,status,subtotal,discount_total,tax_total,total)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,CURRENT_DATE,$9,'draft',$10,$11,$12,$13) RETURNING id,invoice_number`, [
     makeNumber('INV'), subscription.id, subscription.customer_id, discount?.id || null, customer.full_name, customer.email,
@@ -104,7 +104,7 @@ async function billOne(subscriptionId, today) {
       cycles++;
       if(s.expiry_date && s.next_billing_date>s.expiry_date){
         if(s.auto_close||!s.renewable){await client.query("UPDATE subscriptions SET status='closed',closed_at=NOW(),updated_at=NOW() WHERE id=$1",[s.id]);return produced;}
-        const newExpiry=endOfPeriod(s.next_billing_date,addPeriod(s.next_billing_date,s.billing_period));
+        const newExpiry=endOfPeriod(s.next_billing_date,addPeriod(s.next_billing_date,s.billing_period,1,s.start_date));
         s.expiry_date=newExpiry;
         await client.query('UPDATE subscriptions SET expiry_date=$1 WHERE id=$2',[newExpiry,s.id]);
       }
@@ -113,14 +113,14 @@ async function billOne(subscriptionId, today) {
         await buildInvoice(client,s); produced++;
       }
       const oldDate=s.next_billing_date;
-      const next=addPeriod(oldDate,s.billing_period);
+      const next=addPeriod(oldDate,s.billing_period,1,s.start_date);
       const periodEnd=endOfPeriod(oldDate,next);
       if(s.expiry_date && periodEnd>=s.expiry_date && (s.auto_close||!s.renewable)){
         await client.query("UPDATE subscriptions SET status='closed',closed_at=NOW(),next_billing_date=$1,updated_at=NOW() WHERE id=$2",[next,s.id]);
         return produced;
       }
       if(s.expiry_date && s.renewable && !s.auto_close && periodEnd>=s.expiry_date){
-        s.expiry_date=endOfPeriod(next,addPeriod(next,s.billing_period));
+        s.expiry_date=endOfPeriod(next,addPeriod(next,s.billing_period,1,s.start_date));
         await client.query('UPDATE subscriptions SET expiry_date=$1 WHERE id=$2',[s.expiry_date,s.id]);
       }
       s.next_billing_date=next;
